@@ -176,11 +176,17 @@ runs:
         # A caller cannot know the effective env, so it must never depend on inferring one. Being
         # conservative costs throughput when two envs are genuinely busy with different PRs; it
         # cannot cost correctness. That is the trade this pipeline already makes for env selection.
+        #
+        # Except a ghost: a run GitHub created but never processed (2026-12-07 Actions outage) keeps
+        # the workflow name as its title, stays queued forever, and refuses cancel and delete.
+        # Every real run renders its run-name at creation, so skip an unrendered one after 30 min.
         wait_for_slot() {
           local i w
           for i in $(seq 1 240); do
-            w=$(gh run list -R "$OPS" --workflow=pr-e2e.yml --limit 20 --json status \
-                  --jq '[.[] | select(.status=="queued" or .status=="pending")] | length' 2>/dev/null || echo 0)
+            w=$(gh run list -R "$OPS" --workflow=pr-e2e.yml --limit 20 --json status,displayTitle,createdAt \
+                  --jq '[.[] | select((.status=="queued" or .status=="pending")
+                                      and ((.displayTitle | startswith("PR e2e — "))
+                                           or (.createdAt | fromdateiso8601) > (now - 1800)))] | length' 2>/dev/null || echo 0)
             [ "${w:-0}" -eq 0 ] && return 0
             [ $(( (i-1) % 10 )) -eq 0 ] && echo "[$(date -u +%H:%M:%SZ)] waiting for a free dispatch slot — ${w} pr-e2e run(s) already queued ahead"
             sleep 30
