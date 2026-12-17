@@ -39,8 +39,17 @@ inputs:
     required: false
     default: ''
   dispatch_token:
-    description: 'PAT with Actions:write on iblai/iblai-deploy-ops'
-    required: true
+    description: 'A token with Actions:write on iblai/iblai-deploy-ops. Give this, or the two dispatch_app_* inputs'
+    required: false
+    default: ''
+  dispatch_app_client_id:
+    description: "Client ID of the deploy dispatch App (installed on iblai/iblai-deploy-ops, Actions: write). With dispatch_app_key, the action makes its own tokens and renews them, so a run that waits or polls for hours keeps working, and the central run is started by the App, not a person"
+    required: false
+    default: ''
+  dispatch_app_key:
+    description: 'Private key of the deploy dispatch App'
+    required: false
+    default: ''
   repo_token:
     description: "GITHUB_TOKEN of the calling repo — used only to write the PR's sticky comment"
     required: true
@@ -123,11 +132,18 @@ runs:
       env:
         SOURCE_REPO: ${{ inputs.source_repo }}
         GH_TOKEN: ${{ inputs.dispatch_token }}
+        OPS_STATIC_TOKEN: ${{ inputs.dispatch_token }}
+        OPS_APP_CLIENT_ID: ${{ inputs.dispatch_app_client_id }}
+        OPS_APP_KEY: ${{ inputs.dispatch_app_key }}
         REPO_TOKEN: ${{ inputs.repo_token }}
         PR: ${{ inputs.pr_number }}
       shell: bash
       run: |
         set -uo pipefail
+        # Every `gh` call below that doesn't set GH_TOKEN itself goes to iblai-deploy-ops and gets a
+        # valid token from here (the App's, renewed every 50 minutes, or dispatch_token).
+        source "$GITHUB_ACTION_PATH/ops-token.sh"
+        ops_check_inputs || { echo "conclusion=dispatch_failed" >> "$GITHUB_OUTPUT"; exit 1; }
         OPS=iblai/iblai-deploy-ops
         # The central run-name, reproduced exactly, so we can find OUR runs and only ours.
         # Prefix only, deliberately: the environment is chosen centrally, so this must match this
@@ -395,6 +411,9 @@ runs:
       if: always()
       env:
         GH_TOKEN: ${{ inputs.dispatch_token }}
+        OPS_STATIC_TOKEN: ${{ inputs.dispatch_token }}
+        OPS_APP_CLIENT_ID: ${{ inputs.dispatch_app_client_id }}
+        OPS_APP_KEY: ${{ inputs.dispatch_app_key }}
         REPO_TOKEN: ${{ inputs.repo_token }}
         RUN_ID: ${{ steps.dispatch.outputs.run_id }}
         PR: ${{ inputs.pr_number }}
@@ -405,6 +424,7 @@ runs:
       shell: bash
       run: |
         set -uo pipefail
+        source "$GITHUB_ACTION_PATH/ops-token.sh"   # the result download goes to iblai-deploy-ops
         RES="$RUNNER_TEMP/pr-e2e-res"; mkdir -p "$RES"
         [ -f "$RUNNER_TEMP/pr-e2e-cancelled" ] && export JOB_STATUS=cancelled
         # The central run's verdict job writes the explanation (headline, whose problem, what to do,
