@@ -59,7 +59,8 @@ applies to every PR immediately — including PRs opened months ago, with no reb
           head_sha:       ${{ github.event.pull_request.head.sha }}
           base_sha:       ${{ github.event.pull_request.base.sha }}
           app_image:      ${{ needs.build-app-image.outputs.image-uri }}
-          dispatch_token: ${{ secrets.DEPLOY_OPS_DISPATCH_TOKEN }}
+          dispatch_app_client_id: ${{ vars.DEPLOY_DISPATCH_APP_CLIENT_ID }}
+          dispatch_app_key:       ${{ secrets.DEPLOY_DISPATCH_APP_KEY }}
           repo_token:     ${{ secrets.GITHUB_TOKEN }}
 ```
 
@@ -75,7 +76,9 @@ applies to every PR immediately — including PRs opened months ago, with no reb
 | `app_image` | yes | — | SPA image built from `merge_sha` |
 | `mode` | no | `auto` | `auto` \| `full` \| `selective` |
 | `specs` | no | `''` | space-separated spec files; with `mode=selective` this wins over auto-detection |
-| `dispatch_token` | yes | — | PAT with `Actions: write` on `iblai/iblai-deploy-ops` |
+| `dispatch_app_client_id` | one of | `''` | client ID of the deploy dispatch App (`iblai-deploy-dispatch`, installed on `iblai/iblai-deploy-ops` with `Actions: write`) |
+| `dispatch_app_key` | one of | `''` | its private key. With both, the action makes its own installation tokens and renews them every 50 minutes (they expire after an hour, and a PR can wait and run for hours). The central run is then started by the App, which is how iblai-deploy-ops tells automation from a person: it skips its Duo approval only for the App's runs on stg1/stg2 |
+| `dispatch_token` | one of | `''` | the old way: a token with `Actions: write` on `iblai/iblai-deploy-ops`. Runs it starts belong to that token's person, so iblai-deploy-ops asks for a Duo approval |
 | `repo_token` | yes | — | `GITHUB_TOKEN`; only used to write the PR's sticky comment |
 
 ### Outputs
@@ -172,9 +175,20 @@ this action would never run. Cleanup must therefore be a job step in the calling
         id: e2e
         with: { ... }
 
+      - name: Token for iblai/iblai-deploy-ops
+        id: ops-token
+        if: cancelled()
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.DEPLOY_DISPATCH_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DEPLOY_DISPATCH_APP_KEY }}
+          owner: iblai
+          repositories: iblai-deploy-ops
+          permission-actions: write
+
       - name: Cancel the dispatched central run if this caller is cancelled
         if: cancelled()
-        env: { GH_TOKEN: "${{ secrets.DEPLOY_OPS_DISPATCH_TOKEN }}" }
+        env: { GH_TOKEN: "${{ steps.ops-token.outputs.token }}" }
         run: |
           F="$RUNNER_TEMP/pr-e2e-run-id"
           [ -s "$F" ] || { echo "nothing to cancel"; exit 0; }

@@ -1,6 +1,7 @@
 name: test
 
-# render.py writes what every SPA developer reads when their e2e run ends; its tests run here.
+# render.py writes what every SPA developer reads when their e2e run ends, and ops-token.sh gives every
+# call to iblai-deploy-ops its token; their tests run here.
 on:
   pull_request:
   push:
@@ -20,5 +21,8 @@ jobs:
           rc=0
           for t in tests/test-*.py; do
             echo "::group::$t"; python3 -B "$t" || rc=1; echo "::endgroup::"
+          done
+          for t in tests/test-*.sh; do
+            echo "::group::$t"; bash "$t" || rc=1; echo "::endgroup::"
           done
           exit "$rc"
